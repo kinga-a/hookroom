@@ -116,11 +116,33 @@ function recordLoginFailure(key) {
 function isSameOriginRequest(request, url) {
   const origin = request.headers.get('origin');
   if (!origin) return true;
+  const candidates = new Set([url.origin]);
   const host = String(request.headers.get('host') || '').toLowerCase();
-  if (!host) return false;
-  const proto = url.protocol.replace(':', '');
+  if (host) candidates.add(`${url.protocol}//${host}`);
+  const forwardedHost = String(request.headers.get('x-forwarded-host') || '').toLowerCase();
+  if (forwardedHost) {
+    const forwardedProto = String(request.headers.get('x-forwarded-proto') || url.protocol.replace(':', '')).split(',')[0].trim();
+    candidates.add(`${forwardedProto}://${forwardedHost}`);
+  }
+  for (const item of String(process.env.HOOKROOM_ALLOWED_ORIGINS || '').split(',')) {
+    const value = item.trim().replace(/^\/+/, '').replace(/\/+$/, '');
+    if (!value) continue;
+    if (/^https?:\/\//i.test(value)) {
+      candidates.add(value);
+    } else {
+      candidates.add(`https://${value}`);
+      candidates.add(`http://${value}`);
+    }
+  }
   try {
-    return new URL(origin).origin === `${proto}://${host}`;
+    const normalized = new URL(origin).origin;
+    return [...candidates].some((candidate) => {
+      try {
+        return new URL(candidate).origin === normalized;
+      } catch {
+        return false;
+      }
+    });
   } catch {
     return false;
   }
@@ -393,6 +415,13 @@ export async function handleApi(request, store) {
     const { state: initialState, eventStore } = await readAppState(store);
     const auth = initialState.auth ?? null;
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && !isSameOriginRequest(request, url)) {
+      console.warn('[security] 跨站请求被拒绝', {
+        origin: request.headers.get('origin'),
+        host: request.headers.get('host'),
+        urlOrigin: url.origin,
+        forwardedHost: request.headers.get('x-forwarded-host'),
+        forwardedProto: request.headers.get('x-forwarded-proto'),
+      });
       return json(403, { ok: false, error: '跨站请求被拒绝' });
     }
     const publicPaths = new Set(['/api/health', '/api/auth/status', '/api/auth/login']);
