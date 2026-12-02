@@ -2364,6 +2364,209 @@ body.panel-open {
 
 /* ── 通知渠道 ─────────────────────────────────────────── */
 
+.select-wrap {
+  position: relative;
+}
+
+.field select.select-native {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.select-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: #fffdf8;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+}
+
+.select-trigger:hover {
+  background: #fff;
+}
+
+.select-trigger:focus-visible,
+.select-trigger[aria-expanded='true'] {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(31, 94, 80, 0.1);
+}
+
+.select-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select-chevron {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+
+.select-trigger[aria-expanded='true'] .select-chevron {
+  transform: rotate(180deg);
+}
+
+.select-menu {
+  position: absolute;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  max-height: 210px;
+  overflow-y: auto;
+  padding: 5px;
+  background: #fffdf8;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: 0 18px 36px -20px rgba(24, 42, 36, 0.45);
+}
+
+.select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.select-option:hover,
+.select-option:focus-visible {
+  outline: none;
+  background: var(--accent-mist);
+  color: var(--ink);
+}
+
+.select-option[aria-selected='true'] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.select-option[aria-selected='true']::after {
+  content: '✓';
+  font-size: 11px;
+}
+
+.field .file-drop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  background: #fffdf8;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+
+.field .file-drop:hover {
+  border-color: var(--accent);
+  background: #fff;
+}
+
+.field .file-drop.is-dragging {
+  border-color: var(--accent);
+  background: var(--accent-mist);
+  box-shadow: 0 0 0 3px rgba(31, 94, 80, 0.08);
+}
+
+.field .file-drop.has-file {
+  border-style: solid;
+  border-color: rgba(31, 94, 80, 0.35);
+  background: rgba(31, 94, 80, 0.045);
+}
+
+.field .file-drop input[type='file'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.field .file-drop:has(input:focus-visible) {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(31, 94, 80, 0.12);
+}
+
+.file-drop-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 10px;
+  background: var(--paper-3);
+  color: var(--accent);
+}
+
+.file-drop-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.file-drop-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.file-drop-body strong {
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-drop-body span {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.file-drop-tag {
+  flex: none;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  color: var(--faint);
+}
+
 .field select {
   width: 100%;
   border: 1px solid var(--line-strong);
@@ -2864,6 +3067,47 @@ body.panel-open {
   background: rgba(0, 0, 0, 0.045);
   padding: 1px 4px;
   border-radius: 3px;
+}
+
+.about-list {
+  margin-top: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.about-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 11px 14px;
+  font-size: 12.5px;
+}
+
+.about-row + .about-row {
+  border-top: 1px solid var(--line);
+}
+
+.about-label {
+  flex: none;
+  color: var(--muted);
+}
+
+.about-value {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.about-link {
+  color: var(--accent);
+  text-decoration: none;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.about-link:hover {
+  text-decoration: underline;
 }
 
 .tools-empty {

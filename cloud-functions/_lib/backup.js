@@ -154,9 +154,13 @@ function webdavBase(settings) {
 }
 
 function webdavTarget(settings, filename) {
-  const name = String(filename || settings.path || backupFilename()).trim().replace(/^\/+/, '');
-  if (!name) throw new HttpError(400, '备份文件名不能为空');
-  return new URL(name, webdavBase(settings));
+  const raw = String(filename || settings.path || backupFilename()).trim().replace(/^\/+/, '');
+  if (!raw) throw new HttpError(400, '备份文件名不能为空');
+  const segments = raw.split('/');
+  if (segments.some((segment) => !segment || segment === '.' || segment === '..' || !/^[A-Za-z0-9._-]{1,128}$/.test(segment))) {
+    throw new HttpError(400, '备份文件名只能包含字母、数字、点、下划线和短横线');
+  }
+  return new URL(segments.join('/'), webdavBase(settings));
 }
 
 export async function uploadWebdav(settings, content) {

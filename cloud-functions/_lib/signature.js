@@ -70,6 +70,10 @@ export function verifyWebhookSignature(rawBody, headers, secret) {
       parts[segment.slice(0, separator).trim()] = segment.slice(separator + 1).trim();
     }
     if (parts.t && parts.v1) {
+      const timestamp = Number(parts.t);
+      if (!Number.isFinite(timestamp) || Math.abs(Date.now() / 1000 - timestamp) > 300) {
+        return { ok: false, reason: 'Stripe 签名时间戳无效或已过期' };
+      }
       const signed = createHmac('sha256', secret)
         .update(`${parts.t}.`)
         .update(body)

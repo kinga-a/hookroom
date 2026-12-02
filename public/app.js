@@ -50,6 +50,7 @@ const state = {
   authInfo: null,
   backupSettings: {},
   toolsTab: 'keys',
+  appVersion: '1.6.8',
   editingApiKeyId: null,
   totpSetup: null,
   viewMode: 'compact',
@@ -116,6 +117,9 @@ async function boot() {
     state.apiKeys = Array.isArray(statePayload.apiKeys) ? statePayload.apiKeys : [];
     state.auth = statePayload.auth ?? { enabled: false };
     state.backupSettings = statePayload.backup ?? {};
+    state.appVersion = typeof statePayload.version === 'string' && statePayload.version
+      ? statePayload.version
+      : state.appVersion;
 
     const serverEndpoints = Array.isArray(statePayload.endpoints) ? statePayload.endpoints : [];
     state.storageMode = statePayload.storageMode === 'cloud' ? 'cloud' : 'local';
@@ -211,6 +215,9 @@ function cacheDom() {
   dom.fieldName = byId('fieldName');
   dom.fieldSlug = byId('fieldSlug');
   dom.fieldGroup = byId('fieldGroup');
+  dom.fieldGroupTrigger = byId('fieldGroupTrigger');
+  dom.fieldGroupValue = byId('fieldGroupValue');
+  dom.fieldGroupMenu = byId('fieldGroupMenu');
   dom.fieldDescription = byId('fieldDescription');
   dom.fieldTarget = byId('fieldTarget');
   dom.fieldSecret = byId('fieldSecret');
@@ -901,6 +908,47 @@ async function deleteGroup(groupId) {
   }
 }
 
+function syncFieldGroupSelect() {
+  if (!dom.fieldGroupMenu) return;
+  const current = dom.fieldGroup.value;
+  const options = [...dom.fieldGroup.options].map((option) => ({
+    value: option.value,
+    label: option.textContent || '未分组',
+  }));
+  const selected = options.find((option) => option.value === current) ?? options[0];
+  dom.fieldGroupValue.textContent = selected?.label ?? '未分组';
+  dom.fieldGroupMenu.innerHTML = options.map((option) => `
+    <div class="select-option" role="option" tabindex="-1" data-value="${escapeAttr(option.value)}" aria-selected="${option.value === current ? 'true' : 'false'}">${escapeHtml(option.label)}</div>
+  `).join('');
+  closeFieldGroupMenu();
+}
+
+function openFieldGroupMenu() {
+  if (!dom.fieldGroupMenu || !dom.fieldGroupTrigger || !dom.fieldGroupMenu.hidden) return;
+  dom.fieldGroupMenu.hidden = false;
+  dom.fieldGroupTrigger.setAttribute('aria-expanded', 'true');
+  const selected = dom.fieldGroupMenu.querySelector('[aria-selected="true"]')
+    || dom.fieldGroupMenu.querySelector('.select-option');
+  selected?.focus();
+}
+
+function closeFieldGroupMenu() {
+  if (!dom.fieldGroupMenu || !dom.fieldGroupTrigger) return;
+  dom.fieldGroupMenu.hidden = true;
+  dom.fieldGroupTrigger.setAttribute('aria-expanded', 'false');
+}
+
+function selectFieldGroup(value) {
+  dom.fieldGroup.value = value;
+  const option = [...dom.fieldGroup.options].find((item) => item.value === value);
+  dom.fieldGroupValue.textContent = option?.textContent || '未分组';
+  dom.fieldGroupMenu.querySelectorAll('.select-option').forEach((item) => {
+    item.setAttribute('aria-selected', String(item.dataset.value === value));
+  });
+  closeFieldGroupMenu();
+  dom.fieldGroupTrigger.focus();
+}
+
 function openEndpointDialog(endpoint = null) {
   state.editingId = endpoint?.id ?? null;
   dom.dialogTitle.textContent = endpoint ? '编辑端点' : '新建端点';
@@ -912,6 +960,7 @@ function openEndpointDialog(endpoint = null) {
   dom.fieldGroup.innerHTML = '<option value="">未分组</option>'
     + state.groups.map((group) => `<option value="${escapeAttr(group.id)}">${escapeHtml(group.name)}</option>`).join('');
   dom.fieldGroup.value = endpoint?.groupId ?? '';
+  syncFieldGroupSelect();
   dom.fieldDescription.value = endpoint?.description ?? '';
   dom.fieldTarget.value = endpoint?.targetUrl ?? '';
   dom.fieldSecret.value = '';
@@ -1110,7 +1159,7 @@ async function restoreSamples() {
 }
 
 function generateSlug() {
-  const base = Math.random().toString(36).slice(2, 6);
+  const base = randomHex(2);
   let slug = `endpoint-${base}`;
   let index = 1;
   while (state.endpoints.some((item) => item.slug === slug)) slug = `endpoint-${base}-${index++}`;
@@ -1121,7 +1170,7 @@ function createEndpointId() {
   if (typeof crypto?.randomUUID === 'function') {
     return `ep_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
   }
-  return `ep_${Math.random().toString(16).slice(2, 10)}${Math.random().toString(16).slice(2, 10)}`;
+  return `ep_${randomHex(8)}${randomHex(8)}`;
 }
 
 /* ── 通知渠道 ───────────────────────────────────────── */
@@ -1696,7 +1745,9 @@ async function copyAndToast(text, message, button = null) {
 function buildCurl(event) {
   const query = new URLSearchParams(event.query ?? {}).toString();
   const url = `${location.origin}${event.path}${query ? `?${query}` : ''}`;
-  const lines = [`curl -X ${event.method} '${url}'`];
+  const quote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
+  const method = /^[A-Z]{2,8}$/.test(String(event.method ?? '')) ? event.method : 'POST';
+  const lines = [`curl -X ${quote(method)} ${quote(url)}`];
   const headerEntries = Object.entries(event.headers ?? {});
   const interesting = headerEntries
     .filter(([key]) => /^(content-type|authorization|accept|x-[a-z0-9-]+)$/i.test(key))
@@ -1705,9 +1756,9 @@ function buildCurl(event) {
     interesting.unshift(['Content-Type', event.contentType || 'application/json']);
   }
   for (const [key, value] of interesting) {
-    lines.push(`  -H '${key}: ${String(value).replace(/'/g, "'\\''")}'`);
+    lines.push(`  -H ${quote(`${key}: ${value}`)}`);
   }
-  if (event.body) lines.push(`  --data-raw '${event.body.replace(/'/g, "'\\''")}'`);
+  if (event.body) lines.push(`  --data-raw ${quote(event.body)}`);
   return lines.join(' \\\n');
 }
 
@@ -1976,6 +2027,7 @@ function renderTools() {
   else if (state.toolsTab === 'display') dom.toolsBody.innerHTML = renderDisplayTools();
   else if (state.toolsTab === 'security') dom.toolsBody.innerHTML = renderSecurityTools();
   else if (state.toolsTab === 'backup') dom.toolsBody.innerHTML = renderBackupTools();
+  else if (state.toolsTab === 'about') dom.toolsBody.innerHTML = renderAboutTools();
   else dom.toolsBody.innerHTML = renderMcpKeysTools();
 }
 
@@ -2165,7 +2217,20 @@ function renderBackupTools() {
 
       <h4 class="tools-subtitle">从本地恢复</h4>
       <div class="tools-form">
-        <div class="field"><label for="backupImportFile">备份文件</label><input id="backupImportFile" type="file" accept="application/json,.json" /></div>
+        <div class="field">
+          <label>备份文件</label>
+          <label class="file-drop" for="backupImportFile" id="backupFileDrop">
+            <input id="backupImportFile" type="file" accept="application/json,.json" />
+            <span class="file-drop-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M5 16v2.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V16"/></svg>
+            </span>
+            <span class="file-drop-body">
+              <strong id="backupFileName">选择备份文件</strong>
+              <span id="backupFileHint">拖拽 .json 文件到这里，或点击浏览</span>
+            </span>
+            <span class="file-drop-tag">JSON</span>
+          </label>
+        </div>
         <div class="field"><label for="backupImportPassword">备份密码 <span class="optional">可选</span></label><input id="backupImportPassword" type="password" autocomplete="current-password" /></div>
         <div class="field"><label for="backupImportMode">恢复方式</label>
           <select id="backupImportMode"><option value="merge" selected>合并（保留现有数据，推荐）</option><option value="overwrite">覆盖（清空后恢复）</option></select>
@@ -2200,6 +2265,29 @@ function renderBackupTools() {
       </div>
     </div>
   `;
+}
+
+function renderAboutTools() {
+  return `
+    <div class="tools-section">
+      <div class="tools-section-head"><div><h3>关于 Hookroom</h3><p>自托管的 Webhook 接收、通知转发与调试面板。</p></div></div>
+      <div class="about-list">
+        <div class="about-row"><span class="about-label">版本</span><span class="about-value">${escapeHtml(state.appVersion || '1.6.8')}</span></div>
+        <div class="about-row"><span class="about-label">GitHub</span><a class="about-link" href="https://github.com/kinga-a/hookroom" target="_blank" rel="noopener noreferrer">https://github.com/kinga-a/hookroom</a></div>
+      </div>
+    </div>
+  `;
+}
+
+function updateBackupFileDisplay(input) {
+  const drop = input.closest('.file-drop');
+  if (!drop) return;
+  const file = input.files?.[0];
+  const name = drop.querySelector('#backupFileName');
+  const hint = drop.querySelector('#backupFileHint');
+  if (name) name.textContent = file ? file.name : '选择备份文件';
+  if (hint) hint.textContent = file ? `${formatBytes(file.size)} · 点击或拖拽以更换` : '拖拽 .json 文件到这里，或点击浏览';
+  drop.classList.toggle('has-file', Boolean(file));
 }
 
 function toolsError(form, message) {
@@ -2925,6 +3013,78 @@ function bindEvents() {
   });
   dom.toolsBody.addEventListener('click', handleToolsClick);
   dom.toolsBody.addEventListener('submit', handleToolsSubmit);
+  dom.toolsBody.addEventListener('change', (event) => {
+    if (event.target.id === 'backupImportFile') updateBackupFileDisplay(event.target);
+  });
+  dom.toolsBody.addEventListener('dragover', (event) => {
+    const drop = event.target.closest('.file-drop');
+    if (!drop) return;
+    event.preventDefault();
+    drop.classList.add('is-dragging');
+  });
+  dom.toolsBody.addEventListener('dragleave', (event) => {
+    const drop = event.target.closest('.file-drop');
+    if (!drop || drop.contains(event.relatedTarget)) return;
+    drop.classList.remove('is-dragging');
+  });
+  dom.toolsBody.addEventListener('drop', (event) => {
+    const drop = event.target.closest('.file-drop');
+    if (!drop) return;
+    event.preventDefault();
+    drop.classList.remove('is-dragging');
+    const input = drop.querySelector('input[type="file"]');
+    const file = event.dataTransfer?.files?.[0];
+    if (!input || !file) return;
+    if (!/\.json$/i.test(file.name)) {
+      toast('请选择 .json 格式的备份文件', 'error');
+      return;
+    }
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    input.files = transfer.files;
+    updateBackupFileDisplay(input);
+  });
+
+  dom.fieldGroupTrigger.addEventListener('click', () => {
+    if (dom.fieldGroupMenu.hidden) openFieldGroupMenu();
+    else closeFieldGroupMenu();
+  });
+  dom.fieldGroupTrigger.addEventListener('keydown', (event) => {
+    if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) {
+      event.preventDefault();
+      openFieldGroupMenu();
+    } else if (event.key === 'Escape') {
+      closeFieldGroupMenu();
+    }
+  });
+  dom.fieldGroupMenu.addEventListener('click', (event) => {
+    const option = event.target.closest('.select-option');
+    if (option) selectFieldGroup(option.dataset.value ?? '');
+  });
+  dom.fieldGroupMenu.addEventListener('keydown', (event) => {
+    const options = [...dom.fieldGroupMenu.querySelectorAll('.select-option')];
+    const index = options.indexOf(document.activeElement);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const next = event.key === 'ArrowDown'
+        ? Math.min(index + 1, options.length - 1)
+        : Math.max(index - 1, 0);
+      options[next]?.focus();
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (index !== -1) selectFieldGroup(options[index].dataset.value ?? '');
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      closeFieldGroupMenu();
+      dom.fieldGroupTrigger.focus();
+    } else if (event.key === 'Tab') {
+      closeFieldGroupMenu();
+    }
+  });
+  document.addEventListener('click', (event) => {
+    if (dom.fieldGroupMenu.hidden) return;
+    if (!event.target.closest('.select-wrap')) closeFieldGroupMenu();
+  });
 
   document.querySelectorAll('[data-close-api-key]').forEach((button) => {
     button.addEventListener('click', () => dom.apiKeyDialog.close());

@@ -241,8 +241,15 @@
       </div>
 
       <div class="field">
-        <label for="fieldGroup">分组</label>
-        <select id="fieldGroup"></select>
+        <label id="fieldGroupLabel">分组</label>
+        <div class="select-wrap">
+          <select id="fieldGroup" class="select-native" tabindex="-1" aria-hidden="true"></select>
+          <button class="select-trigger" id="fieldGroupTrigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="fieldGroupLabel fieldGroupValue">
+            <span class="select-value" id="fieldGroupValue">未分组</span>
+            <svg class="select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+          </button>
+          <div class="select-menu" id="fieldGroupMenu" role="listbox" aria-labelledby="fieldGroupLabel" hidden></div>
+        </div>
         <p class="field-help">分组用于在左侧按团队或业务归类端点。</p>
       </div>
 
@@ -374,6 +381,7 @@
       <button class="tools-tab" data-tools-tab="display" type="button" role="tab" aria-selected="false">显示</button>
       <button class="tools-tab" data-tools-tab="security" type="button" role="tab" aria-selected="false">安全</button>
       <button class="tools-tab" data-tools-tab="backup" type="button" role="tab" aria-selected="false">备份</button>
+      <button class="tools-tab" data-tools-tab="about" type="button" role="tab" aria-selected="false">关于</button>
     </div>
     <div class="tools-body" id="toolsBody"></div>
   </dialog>

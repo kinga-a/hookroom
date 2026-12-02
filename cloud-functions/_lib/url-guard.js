@@ -33,8 +33,17 @@ function isIpv6Blocked(address, allowPrivate) {
   const value = address.toLowerCase();
   if (value === '::') return true;
   if (value === '::1') return !allowPrivate; // 回环
-  const mapped = value.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
+  const mapped = value.match(/(?:^|:)ffff:(\d+\.\d+\.\d+\.\d+)$/);
   if (mapped) return isIpv4Blocked(mapped[1], allowPrivate);
+  /* IPv4-mapped IPv6 的十六进制写法，例如 ::ffff:7f00:1 / 0:0:0:0:0:ffff:7f00:1 */
+  const mappedHex = value.match(/(?:^|:)ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (mappedHex) {
+    const high = parseInt(mappedHex[1], 16);
+    const low = parseInt(mappedHex[2], 16);
+    return isIpv4Blocked(`${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`, allowPrivate);
+  }
+  if (value.startsWith('64:ff9b:')) return true; // NAT64 映射地址
+  if (value.startsWith('::')) return true; // 其余 IPv4-compatible / 保留形式
   if (/^fe[89ab]/.test(value)) return true; // fe80::/10 链路本地，含云元数据
   if (/^f[cd]/.test(value)) return !allowPrivate; // fc00::/7 唯一本地
   return false;

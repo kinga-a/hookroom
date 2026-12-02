@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
+import { APP_VERSION } from './version.js';
 import {
   HttpError,
   MAX_EVENTS,
@@ -78,6 +79,52 @@ function toPublicEndpoint(endpoint) {
 }
 
 const SESSION_COOKIE = 'hookroom_session';
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_FAILURES = 10;
+const loginFailures = new Map();
+
+function loginAttemptKey(_request, username) {
+  return String(username ?? '').trim().toLowerCase();
+}
+
+function loginBlockedUntil(key) {
+  const entry = loginFailures.get(key);
+  if (!entry) return 0;
+  if (entry.resetAt <= Date.now()) {
+    loginFailures.delete(key);
+    return 0;
+  }
+  return entry.count >= LOGIN_MAX_FAILURES ? entry.resetAt : 0;
+}
+
+function recordLoginFailure(key) {
+  const now = Date.now();
+  const entry = loginFailures.get(key);
+  if (!entry || entry.resetAt <= now) loginFailures.set(key, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+  else entry.count += 1;
+  if (loginFailures.size > 5000) {
+    for (const [name, value] of loginFailures) {
+      if (value.resetAt <= now) loginFailures.delete(name);
+    }
+    while (loginFailures.size > 5000) {
+      const oldest = loginFailures.keys().next().value;
+      loginFailures.delete(oldest);
+    }
+  }
+}
+
+function isSameOriginRequest(request, url) {
+  const origin = request.headers.get('origin');
+  if (!origin) return true;
+  const host = String(request.headers.get('host') || '').toLowerCase();
+  if (!host) return false;
+  const proto = url.protocol.replace(':', '');
+  try {
+    return new URL(origin).origin === `${proto}://${host}`;
+  } catch {
+    return false;
+  }
+}
 
 function parseCookies(header) {
   const result = {};
@@ -133,7 +180,7 @@ function authStatus(request, auth) {
   return {
     enabled: Boolean(auth),
     authenticated: !auth || Boolean(session),
-    username: auth?.username ?? '',
+    username: session ? (auth?.username ?? '') : '',
     totpEnabled: auth?.totpEnabled === true,
   };
 }
@@ -192,6 +239,8 @@ function sanitizeForwardHeaders(headers) {
   const blocked = new Set([
     'host', 'content-length', 'connection', 'transfer-encoding',
     'accept-encoding', 'keep-alive', 'upgrade', 'proxy-authorization',
+    'authorization', 'cookie', 'set-cookie', 'x-api-key', 'x-auth-token',
+    'x-hookroom-internal', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'x-real-ip',
   ]);
   const result = {};
   for (const [key, value] of Object.entries(headers ?? {})) {
@@ -343,6 +392,9 @@ export async function handleApi(request, store) {
     const method = request.method.toUpperCase();
     const { state: initialState, eventStore } = await readAppState(store);
     const auth = initialState.auth ?? null;
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && !isSameOriginRequest(request, url)) {
+      return json(403, { ok: false, error: '跨站请求被拒绝' });
+    }
     const publicPaths = new Set(['/api/health', '/api/auth/status', '/api/auth/login']);
 
     if (auth && !publicPaths.has(pathname)) {
@@ -355,7 +407,7 @@ export async function handleApi(request, store) {
     }
 
     if (pathname === '/api/health' && method === 'GET') {
-      return json(200, { ok: true, runtime: 'edgeone' });
+      return json(200, { ok: true, runtime: 'edgeone', version: APP_VERSION });
     }
 
     if (pathname === '/api/auth/status' && method === 'GET') {
@@ -393,12 +445,26 @@ export async function handleApi(request, store) {
       const username = String(payload.username ?? '');
       const password = String(payload.password ?? '');
       const code = String(payload.totp ?? '');
+      const attemptKey = loginAttemptKey(request, username);
+      const blockedUntil = loginBlockedUntil(attemptKey);
+      if (blockedUntil) {
+        const retryAfter = Math.max(1, Math.ceil((blockedUntil - Date.now()) / 1000));
+        return json(429, { ok: false, error: '登录尝试过于频繁，请稍后再试' }, { 'Retry-After': String(retryAfter) });
+      }
       const passwordOk = username === auth.username && verifyPassword(password, auth.passwordSalt, auth.passwordHash);
       if (!passwordOk || (auth.totpEnabled && !verifyTotp(auth.totpSecret, code))) {
+        recordLoginFailure(attemptKey);
         await new Promise((resolve) => setTimeout(resolve, 250));
         return json(401, { ok: false, error: auth.totpEnabled ? '账号、密码或验证码错误' : '账号或密码错误' });
       }
-      return json(200, { ok: true, ...authStatus(request, auth) }, {
+      loginFailures.delete(attemptKey);
+      return json(200, {
+        ok: true,
+        enabled: true,
+        authenticated: true,
+        username: auth.username,
+        totpEnabled: auth.totpEnabled === true,
+      }, {
         'Set-Cookie': sessionCookie(auth, auth.username, request),
       });
     }
@@ -509,6 +575,7 @@ export async function handleApi(request, store) {
         maxEvents: MAX_EVENTS,
         storageMode: 'cloud',
         realtime: false,
+        version: APP_VERSION,
       });
     }
 

@@ -256,6 +256,11 @@ const wecomChannel = {
       }
     }
     try {
+      await assertSafeOutboundUrl(config.WECHATBOT_WEBHOOK, { label: '企业微信 Webhook 地址' });
+    } catch (error) {
+      return fail('wechatbot', error.message);
+    }
+    try {
       const r = await fetch(config.WECHATBOT_WEBHOOK, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -283,6 +288,16 @@ const wecomChannel = {
 //    配置: RESEND_API_KEY, EMAIL_FROM, EMAIL_FROM_NAME(可选), EMAIL_TO
 //    API:  POST https://api.resend.com/emails
 // ============================================================================
+function escapeEmailHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[ch]));
+}
+
 const emailChannel = {
   name: 'email',
   validateConfig(config) {
@@ -306,7 +321,7 @@ const emailChannel = {
           from: fromEmail,
           to: config.EMAIL_TO,
           subject: payload.title,
-          html: `<h2>${payload.title}</h2><div>${stripMarkdown(payload.content)}</div>`,
+          html: `<h2>${escapeEmailHtml(payload.title)}</h2><div>${escapeEmailHtml(stripMarkdown(payload.content))}</div>`,
           text: stripMarkdown(payload.content),
         }),
       });
@@ -341,6 +356,11 @@ const barkChannel = {
     const v = barkChannel.validateConfig(config);
     if (!v.ok) return fail('bark', v.error || '配置无效');
     const serverUrl = (config.BARK_SERVER || 'https://api.day.app').replace(/\/+$/, '');
+    try {
+      await assertSafeOutboundUrl(serverUrl, { label: 'Bark 地址' });
+    } catch (error) {
+      return fail('bark', error.message);
+    }
     let url, headers = { 'Content-Type': 'application/json; charset=utf-8' }, body;
     try {
       const parsed = new URL(serverUrl);

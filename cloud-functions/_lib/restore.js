@@ -20,7 +20,7 @@ export function buildRestoredState(currentState, data, mode = 'merge') {
       endpoints: normalizeList(backup.endpoints),
       events: trimEvents(normalizeList(backup.events)),
       apiKeys: normalizeList(backup.apiKeys).filter((key) => key && typeof key.id === 'string' && typeof key.hash === 'string'),
-      auth: normalizeRestoredAuth(backup.auth),
+      auth: current.auth ?? normalizeRestoredAuth(backup.auth),
       backup: current.backup,
       internalSecret: current.internalSecret,
     };

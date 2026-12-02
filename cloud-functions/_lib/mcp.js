@@ -1,9 +1,26 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 
 import { hashToken, safeHashEqual } from './auth.js';
+import { APP_VERSION } from './version.js';
 
-const SERVER_INFO = { name: 'hookroom', version: '1.3.0' };
+const SERVER_INFO = { name: 'hookroom', version: APP_VERSION };
 const DEFAULT_PROTOCOL = '2025-03-26';
+const SUPPORTED_PROTOCOLS = new Set(['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']);
+const WRITE_TOOLS = new Set([
+  'create_group',
+  'rename_group',
+  'delete_group',
+  'create_endpoint',
+  'update_endpoint',
+  'delete_endpoint',
+  'set_endpoint_active',
+  'delete_notification',
+  'clear_notifications',
+  'resend_notification',
+  'replay_notification',
+  'send_test_notification',
+]);
+const ALL_ONLY_TOOLS = new Set(['create_group', 'rename_group', 'delete_group']);
 
 const TOOLS = [
   {
@@ -240,7 +257,27 @@ function safeTokenEqual(left, right) {
   return timingSafeEqual(a, b);
 }
 
-function createApi(baseUrl, internalSecret = '') {
+async function readApiResponse(response, path) {
+  const text = await response.text();
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
+  if (!response.ok) {
+    if (data && typeof data === 'object' && data.error) {
+      throw new Error(String(data.error));
+    }
+    const detail = typeof data === 'string' ? data.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+    throw new Error(`HTTP ${response.status} ${path}${detail ? `：${detail}` : ''}`);
+  }
+  return data;
+}
+
+function createFetchApi(baseUrl, internalSecret = '') {
   const request = async (path, { method = 'GET', body } = {}) => {
     const headers = body === undefined ? {} : { 'Content-Type': 'application/json' };
     if (internalSecret) headers['X-Hookroom-Internal'] = internalSecret;
@@ -250,22 +287,27 @@ function createApi(baseUrl, internalSecret = '') {
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(20000),
     });
-    const text = await response.text();
-    let data = null;
-    if (text) {
-      try {
-        data = JSON.parse(text);
-      } catch {
-        data = text;
-      }
-    }
-    if (!response.ok) {
-      const message = data && typeof data === 'object' && data.error ? data.error : `HTTP ${response.status}`;
-      throw new Error(message);
-    }
-    return data;
+    return readApiResponse(response, path);
   };
   return { request };
+}
+
+export function createInProcessApi({ origin, internalSecret = '', dispatch } = {}) {
+  if (typeof dispatch !== 'function') throw new Error('createInProcessApi 需要 dispatch 处理器');
+  const baseUrl = origin || 'http://localhost';
+  return {
+    async request(path, { method = 'GET', body } = {}) {
+      const headers = {};
+      if (body !== undefined) headers['Content-Type'] = 'application/json';
+      if (internalSecret) headers['X-Hookroom-Internal'] = internalSecret;
+      const request = new Request(new URL(path, baseUrl), {
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      return readApiResponse(await dispatch(request), path);
+    },
+  };
 }
 
 function groupName(groups, groupId) {
@@ -684,7 +726,7 @@ async function callTool(payload, api, access) {
       jsonrpc: '2.0',
       id: payload.id ?? null,
       result: {
-        content: [{ type: 'text', text: error.message || String(error) }],
+        content: [{ type: 'text', text: `[${name}] ${error.message || String(error)}` }],
         isError: true,
       },
     };
@@ -705,11 +747,14 @@ async function handleMessage(payload, api, access) {
 
   if (method === 'initialize') {
     const requested = payload.params?.protocolVersion;
+    const protocolVersion = typeof requested === 'string' && SUPPORTED_PROTOCOLS.has(requested)
+      ? requested
+      : DEFAULT_PROTOCOL;
     return {
       jsonrpc: '2.0',
       id: id ?? null,
       result: {
-        protocolVersion: typeof requested === 'string' && requested ? requested : DEFAULT_PROTOCOL,
+        protocolVersion,
         capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER_INFO,
         instructions: 'Hookroom MCP：可以查看、管理 Webhook 端点与分组，查看通知消息，重发失败通知，以及发送测试请求。所有写操作都会直接影响线上配置。',
@@ -722,7 +767,12 @@ async function handleMessage(payload, api, access) {
   }
 
   if (method === 'tools/list') {
-    return { jsonrpc: '2.0', id: id ?? null, result: { tools: TOOLS } };
+    const tools = TOOLS.filter((tool) => {
+      if (access.readOnly && WRITE_TOOLS.has(tool.name)) return false;
+      if (!access.all && ALL_ONLY_TOOLS.has(tool.name)) return false;
+      return true;
+    });
+    return { jsonrpc: '2.0', id: id ?? null, result: { tools } };
   }
 
   if (method === 'tools/call') {
@@ -768,7 +818,7 @@ function resolveAccess(provided, token, keys) {
   };
 }
 
-export async function handleMcp(request, { token, keys, baseUrl, internalSecret = '', onKeyUsed } = {}) {
+export async function handleMcp(request, { token, keys, baseUrl, internalSecret = '', onKeyUsed, api: injectedApi } = {}) {
   if (!token && !(keys ?? []).length) {
     return jsonResponse(503, { error: 'MCP 未启用：请先在工具中创建 MCP 密钥，或设置 MCP_TOKEN' });
   }
@@ -795,9 +845,16 @@ export async function handleMcp(request, { token, keys, baseUrl, internalSecret 
   }
 
   const origin = baseUrl || new URL(request.url).origin;
-  const api = createApi(origin, internalSecret);
+  const api = injectedApi || createFetchApi(origin, internalSecret);
 
   if (Array.isArray(payload)) {
+    if (payload.length > 50) {
+      return jsonResponse(400, {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32600, message: '批量请求不能超过 50 条' },
+      });
+    }
     const responses = [];
     for (const item of payload) {
       const response = await handleMessage(item, api, resolved.access);

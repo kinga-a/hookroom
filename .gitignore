@@ -7,3 +7,6 @@ dist/
 .DS_Store
 *.log
 *.tmp
+*.bak
+hookroom-backup-*.json
+hookroom-*.json
