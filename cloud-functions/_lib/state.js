@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import { HttpError } from './errors.js';
 import { isBlockedAddress } from './url-guard.js';
+import { normalizeSignatureConfig } from './signature.js';
 
 import { normalizeGroups } from './groups.js';
 
@@ -66,6 +67,7 @@ export function validateEndpoint(input, takenSlugs = new Set(), groupIds = new S
     channelIds: Array.isArray(input.channelIds)
       ? [...new Set(input.channelIds.filter((id) => typeof id === 'string' && channelIds.has(id)))]
       : [],
+    signatureConfig: normalizeSignatureConfig(input.signatureConfig),
   };
   if (secret !== undefined) endpoint.secret = secret;
   return endpoint;
@@ -89,6 +91,9 @@ export function validateEndpointList(list, previousEndpoints = [], groupIds = ne
       channelIds: Object.prototype.hasOwnProperty.call(item ?? {}, 'channelIds')
         ? item.channelIds
         : (previous?.channelIds ?? []),
+      signatureConfig: Object.prototype.hasOwnProperty.call(item ?? {}, 'signatureConfig')
+        ? item.signatureConfig
+        : previous?.signatureConfig,
     };
     const endpoint = validateEndpoint(mergedItem, slugs, groupIds, channelIds);
     if (ids.has(endpoint.id)) throw new HttpError(400, '端点 ID 重复');
@@ -114,6 +119,9 @@ export function mergeEndpointSecrets(list, previous) {
       id: existing.id,
       createdAt: existing.createdAt,
       secret: endpoint.secret !== undefined ? endpoint.secret : (existing.secret ?? ''),
+      signatureConfig: endpoint.signatureConfig
+        ?? existing.signatureConfig
+        ?? normalizeSignatureConfig(),
     };
   });
 }

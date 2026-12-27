@@ -318,16 +318,27 @@ export async function handleHook(request, store) {
 
     const raw = await readBytes(request, 1024 * 1024);
     const { body, truncated } = truncateBody(raw);
+    const headers = Object.fromEntries(request.headers.entries());
 
     let signatureValid = null;
     let signatureError = null;
+    let signatureErrorCode = null;
+    let signatureScheme = null;
+    let signatureHeader = null;
     if (endpoint.secret) {
-      const result = verifyWebhookSignature(raw, Object.fromEntries(request.headers.entries()), endpoint.secret);
+      const result = verifyWebhookSignature(raw, headers, endpoint.secret, {
+        signatureConfig: endpoint.signatureConfig,
+        now: Date.now(),
+      });
       signatureValid = result.ok;
-      if (!result.ok) signatureError = result.reason;
+      signatureScheme = result.scheme ?? null;
+      signatureHeader = result.header ?? null;
+      if (!result.ok) {
+        signatureError = result.reason;
+        signatureErrorCode = result.reasonCode ?? null;
+      }
     }
 
-    const headers = Object.fromEntries(request.headers.entries());
     const ip = clientIp(request);
     const event = {
       id: createId('evt'),
@@ -345,6 +356,10 @@ export async function handleHook(request, store) {
       receivedAt: new Date().toISOString(),
       replayOf: null,
       signatureValid,
+      signatureScheme,
+      signatureHeader,
+      signatureError,
+      signatureErrorCode,
       forwarding: [],
     };
 
@@ -366,6 +381,7 @@ export async function handleHook(request, store) {
         ok: false,
         error: '签名校验失败',
         detail: signatureError,
+        code: signatureErrorCode,
         id: event.id,
       }, CORS);
     }

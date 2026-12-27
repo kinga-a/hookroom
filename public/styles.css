@@ -2354,6 +2354,55 @@ body.panel-open {
   margin-right: 3px;
 }
 
+.signature-config > select {
+  margin-bottom: 6px;
+}
+
+.signature-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.signature-field {
+  min-width: 0;
+}
+
+.signature-field label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.signature-field input,
+.signature-field select,
+.signature-field textarea {
+  width: 100%;
+  min-width: 0;
+}
+
+.signature-template-field {
+  grid-column: 1 / -1;
+}
+
+.signature-detail {
+  overflow-wrap: anywhere;
+}
+
+.signature-detail code {
+  margin-left: 6px;
+  font-size: 10px;
+}
+
+@media (max-width: 560px) {
+  .signature-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .live[data-state='polling'] {
   color: var(--ink);
 }

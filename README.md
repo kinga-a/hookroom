@@ -5,7 +5,7 @@
 - 接收任意 HTTP 方法的 Webhook，实时查看方法、路径、Query、Headers、Body、来源 IP 和时间
 - 端点分组、拖拽排序、请求筛选、通知正文预览
 - 全局通知渠道：自定义 Webhook、Telegram、企业微信、钉钉、邮件（Resend）、邮箱 SMTP、Bark、Gotify、Server酱、PushPlus、ntfy、NotifyX、WPush
-- 通知签名校验（HMAC-SHA256）与 Secret 随机生成
+- Webhook 签名校验：自动识别 GitHub、通用 HMAC、Shopify、Stripe、Slack、ddblog 时间戳签名，支持端点级模式配置
 - 通知失败自动重试一次，详情里可手动重发失败渠道
 - 账号密码 + TOTP 两步验证保护面板与 API
 - 多 MCP 密钥，可限授权到指定分组或指定接收端点，支持备注和只读
@@ -13,6 +13,7 @@
 - 详情模式 + 简约模式，简约模式只显示居中端点名称，展开查看最近通知并分页
 - 本地自托管：内置 `server.js` + 文件存储，`npm start` 即可运行
 - 设置页新增「关于」，展示版本和 GitHub 仓库地址
+- 1.7.0 新增 ddblog `timestamp.body` 签名适配、端点签名模式、时间戳窗口和请求详情失败原因
 - 1.6.8 完成 MCP 工具调用修复与一轮安全加固
 
 当前版本：**1.6.8**
@@ -264,15 +265,19 @@ curl -X POST 'https://<你的域名>/hook/deploy-notify' \
 
 在端点中配置 Secret 后，接收请求必须带有效签名，否则返回 401，但仍会记录请求并标为「签名无效」，且不会触发通知。
 
-支持：
+自动模式支持：
 
-- `X-Hub-Signature-256: sha256=<hex>`
-- `X-Signature` / `X-Signature-256` / `X-Webhook-Signature`
-- `X-Shopify-Hmac-Sha256`（base64）
-- `Stripe-Signature: t=<timestamp>,v1=<hex>`
-- 其他名称包含 `signature` 的自定义头
+- GitHub：`X-Hub-Signature-256: sha256=<hex>`，签名原文为原始 Body
+- 通用 HMAC：`X-Signature` / `X-Signature-256` / `X-Webhook-Signature`
+- Shopify：`X-Shopify-Hmac-Sha256`（base64）
+- Stripe：`Stripe-Signature: t=<timestamp>,v1=<hex>`，签名原文为 `时间戳.原始Body`
+- Slack：`X-Slack-Signature: v0=<hex>` 配合 `X-Slack-Request-Timestamp`
+- ddblog：`X-Ddblog-Signature: sha256=<hex>` 配合 `X-Ddblog-Timestamp`，签名原文为 `时间戳.原始Body`
+- 其他名称包含 `signature` 的自定义头；存在常见时间戳头时会额外尝试点分时间戳原文
 
-算法：HMAC-SHA256；支持 hex、`sha256=` 前缀、base64、Stripe 时间戳格式。
+端点设置中也可以显式选择签名模式、签名头、时间戳头、秒/毫秒单位、编码和允许时间偏差。高级自定义模式支持 `{{timestamp}}` 与 `{{body}}` 模板，不使用动态表达式执行。
+
+算法为 HMAC-SHA256，支持 hex、`sha256=`/`v0=`/`v1=` 前缀和 base64。时间戳模式默认允许前后 300 秒偏差；偏差设为 `0` 时不检查时间窗口，但会降低重放防护能力。
 
 Secret 可通过端点表单旁的「生成」按钮随机生成（`whsec_` + 48 位 hex，共 54 位），也可以使用平台提供的密钥。
 
@@ -635,6 +640,7 @@ HTTP 客户端配置：
 
 ```bash
 npm install
+npm test
 npm start
 ```
 

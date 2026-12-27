@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { createChannelId } from './channels.js';
 import { HttpError } from './errors.js';
 import { hashToken } from './auth.js';
+import { normalizeSignatureConfig } from './signature.js';
 
 export const STATE_VERSION = 2;
 
@@ -92,6 +93,12 @@ export function migrateState(state) {
     }
     if (endpoint.groupId === undefined) {
       endpoint.groupId = '';
+      changed = true;
+    }
+
+    const signatureConfig = normalizeSignatureConfig(endpoint.signatureConfig);
+    if (JSON.stringify(endpoint.signatureConfig ?? null) !== JSON.stringify(signatureConfig)) {
+      endpoint.signatureConfig = signatureConfig;
       changed = true;
     }
   }

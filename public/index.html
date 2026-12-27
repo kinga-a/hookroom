@@ -290,6 +290,55 @@
         <button class="link-btn secret-clear" id="clearSecretBtn" type="button" hidden>清除已设置的密钥</button>
       </div>
 
+      <div class="field signature-config">
+        <label for="fieldSignatureMode">签名模式</label>
+        <select id="fieldSignatureMode" name="signatureMode">
+          <option value="auto">自动识别（推荐）</option>
+          <option value="raw">GitHub / 通用 Body 签名</option>
+          <option value="timestamp-dot">ddblog / 时间戳点分签名</option>
+          <option value="stripe">Stripe</option>
+          <option value="slack">Slack</option>
+          <option value="custom">高级自定义模板</option>
+        </select>
+        <p class="field-help" id="signatureModeHelp">自动识别 GitHub、Stripe、Shopify、Slack、ddblog 和通用 HMAC 请求。</p>
+
+        <div class="signature-grid" id="signatureAdvanced" hidden>
+          <div class="signature-field">
+            <label for="fieldSignatureHeader">签名请求头</label>
+            <input id="fieldSignatureHeader" maxlength="128" autocomplete="off" placeholder="留空使用模式默认请求头" />
+          </div>
+          <div class="signature-field">
+            <label for="fieldTimestampHeader">时间戳请求头</label>
+            <input id="fieldTimestampHeader" maxlength="128" autocomplete="off" placeholder="例如 X-Ddblog-Timestamp" />
+          </div>
+          <div class="signature-field">
+            <label for="fieldTimestampUnit">时间戳单位</label>
+            <select id="fieldTimestampUnit">
+              <option value="auto">自动识别</option>
+              <option value="s">秒</option>
+              <option value="ms">毫秒</option>
+            </select>
+          </div>
+          <div class="signature-field">
+            <label for="fieldSignatureEncoding">签名编码</label>
+            <select id="fieldSignatureEncoding">
+              <option value="auto">自动识别</option>
+              <option value="hex">Hex</option>
+              <option value="base64">Base64</option>
+            </select>
+          </div>
+          <div class="signature-field">
+            <label for="fieldSignatureTolerance">允许时间偏差（秒）</label>
+            <input id="fieldSignatureTolerance" type="number" min="0" max="86400" step="1" inputmode="numeric" />
+          </div>
+          <div class="signature-field signature-template-field" id="signatureTemplateField" hidden>
+            <label for="fieldSignatureTemplate">签名原文模板</label>
+            <textarea id="fieldSignatureTemplate" rows="2" maxlength="500" placeholder="例如 {{timestamp}}.{{body}}"></textarea>
+            <p class="field-help">仅支持 <code>{{timestamp}}</code> 和 <code>{{body}}</code> 占位符。</p>
+          </div>
+        </div>
+      </div>
+
       <div class="dialog-foot">
         <button class="danger-link" id="deleteEndpointBtn" type="button" hidden>删除端点</button>
         <button class="ghost-btn" type="button" data-close-dialog>取消</button>

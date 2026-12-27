@@ -13,6 +13,39 @@ const TIMEZONE_OPTIONS = [
 ];
 const MAX_EVENTS = 500;
 
+const DEFAULT_SIGNATURE_CONFIG = {
+  mode: 'auto',
+  algorithm: 'sha256',
+  encoding: 'auto',
+  signatureHeader: '',
+  timestampHeader: '',
+  timestampUnit: 'auto',
+  signedPayloadTemplate: '',
+  toleranceSec: 300,
+  replayProtection: false,
+};
+
+const SIGNATURE_MODE_HELP = {
+  auto: '自动识别 GitHub、Stripe、Shopify、Slack、ddblog 和通用 HMAC 请求。',
+  raw: '签名原文为原始请求体，兼容 GitHub、Notely 和常见 X-Signature 请求。',
+  'timestamp-dot': '签名原文为“时间戳.原始请求体”；ddblog 默认使用 X-Ddblog-Timestamp 和 X-Ddblog-Signature。',
+  stripe: '解析 Stripe-Signature 中的 t 与 v1，并校验时间戳窗口。',
+  slack: '使用 X-Slack-Request-Timestamp 与 v0:时间戳:原始请求体 签名原文。',
+  custom: '通过请求头和 {{timestamp}}、{{body}} 模板适配自研签名格式。',
+};
+
+const SIGNATURE_SCHEME_LABELS = {
+  auto: '自动识别签名',
+  raw: 'Body HMAC 签名',
+  github: 'GitHub 签名',
+  shopify: 'Shopify Base64 签名',
+  ddblog: 'ddblog 时间戳签名',
+  'timestamp-dot': '时间戳点分签名',
+  stripe: 'Stripe 时间戳签名',
+  slack: 'Slack 签名',
+  custom: '自定义模板签名',
+};
+
 const ICONS = {
   grip: `<svg viewBox="0 0 10 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="3" r="1.1"/><circle cx="7" cy="3" r="1.1"/><circle cx="3" cy="8" r="1.1"/><circle cx="7" cy="8" r="1.1"/><circle cx="3" cy="13" r="1.1"/><circle cx="7" cy="13" r="1.1"/></svg>`,
   pencil: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="m13.6 6.4 3 3"/></svg>`,
@@ -50,7 +83,7 @@ const state = {
   authInfo: null,
   backupSettings: {},
   toolsTab: 'keys',
-  appVersion: '1.6.8',
+  appVersion: '1.7.0',
   editingApiKeyId: null,
   totpSetup: null,
   viewMode: 'compact',
@@ -270,6 +303,16 @@ function cacheDom() {
   dom.secretError = byId('secretError');
   dom.secretHelp = byId('secretHelp');
   dom.clearSecretBtn = byId('clearSecretBtn');
+  dom.signatureMode = byId('fieldSignatureMode');
+  dom.signatureModeHelp = byId('signatureModeHelp');
+  dom.signatureAdvanced = byId('signatureAdvanced');
+  dom.signatureHeader = byId('fieldSignatureHeader');
+  dom.signatureTimestampHeader = byId('fieldTimestampHeader');
+  dom.signatureTimestampUnit = byId('fieldTimestampUnit');
+  dom.signatureEncoding = byId('fieldSignatureEncoding');
+  dom.signatureTolerance = byId('fieldSignatureTolerance');
+  dom.signatureTemplateField = byId('signatureTemplateField');
+  dom.signatureTemplate = byId('fieldSignatureTemplate');
   dom.deleteEndpointBtn = byId('deleteEndpointBtn');
   dom.curlDialog = byId('curlDialog');
   dom.curlCode = byId('curlCode');
@@ -331,6 +374,7 @@ function sameEndpoints(a, b) {
   const signature = (list) => JSON.stringify(list.map((item) => [
     item.id, item.slug, item.name, item.description ?? '', item.targetUrl ?? '', item.active !== false,
     item.groupId ?? '', (item.channelIds ?? []).slice().sort(),
+    JSON.stringify(item.signatureConfig ?? DEFAULT_SIGNATURE_CONFIG),
   ]));
   return signature(a) === signature(b);
 }
@@ -949,6 +993,35 @@ function selectFieldGroup(value) {
   dom.fieldGroupTrigger.focus();
 }
 
+function getEndpointSignatureConfig(endpoint = null) {
+  const source = endpoint?.signatureConfig ?? {};
+  const allowedModes = new Set(Object.keys(SIGNATURE_MODE_HELP));
+  const allowedUnits = new Set(['auto', 's', 'ms']);
+  const allowedEncodings = new Set(['auto', 'hex', 'base64']);
+  const tolerance = Number(source.toleranceSec);
+
+  return {
+    ...DEFAULT_SIGNATURE_CONFIG,
+    mode: allowedModes.has(source.mode) ? source.mode : DEFAULT_SIGNATURE_CONFIG.mode,
+    encoding: allowedEncodings.has(source.encoding) ? source.encoding : DEFAULT_SIGNATURE_CONFIG.encoding,
+    timestampUnit: allowedUnits.has(source.timestampUnit) ? source.timestampUnit : DEFAULT_SIGNATURE_CONFIG.timestampUnit,
+    signatureHeader: typeof source.signatureHeader === 'string' ? source.signatureHeader : '',
+    timestampHeader: typeof source.timestampHeader === 'string' ? source.timestampHeader : '',
+    signedPayloadTemplate: typeof source.signedPayloadTemplate === 'string' ? source.signedPayloadTemplate : '',
+    toleranceSec: Number.isInteger(tolerance) && tolerance >= 0 && tolerance <= 86400 ? tolerance : 300,
+    replayProtection: source.replayProtection === true,
+  };
+}
+
+function updateSignatureConfigUI() {
+  if (!dom.signatureMode) return;
+  const mode = dom.signatureMode.value;
+  const advancedVisible = mode !== 'auto';
+  dom.signatureAdvanced.hidden = !advancedVisible;
+  dom.signatureTemplateField.hidden = mode !== 'custom';
+  dom.signatureModeHelp.textContent = SIGNATURE_MODE_HELP[mode] ?? SIGNATURE_MODE_HELP.auto;
+}
+
 function openEndpointDialog(endpoint = null) {
   state.editingId = endpoint?.id ?? null;
   dom.dialogTitle.textContent = endpoint ? '编辑端点' : '新建端点';
@@ -977,7 +1050,17 @@ function openEndpointDialog(endpoint = null) {
   dom.clearSecretBtn.textContent = '清除已设置的密钥';
   dom.secretHelp.textContent = endpoint?.hasSecret
     ? '已设置密钥，留空表示保持原密钥。'
-    : '启用后，请求必须携带有效签名（X-Signature / X-Hub-Signature-256 / Stripe-Signature），校验失败返回 401。Notely 自定义 Webhook 使用 X-Signature（sha256=…）。';
+    : '启用后，请求必须携带有效签名，校验失败会记录并返回 401。自动模式兼容 GitHub、通用 HMAC、Stripe、Shopify、Slack 和 ddblog。';
+
+  const signatureConfig = getEndpointSignatureConfig(endpoint);
+  dom.signatureMode.value = signatureConfig.mode;
+  dom.signatureHeader.value = signatureConfig.signatureHeader;
+  dom.signatureTimestampHeader.value = signatureConfig.timestampHeader;
+  dom.signatureTimestampUnit.value = signatureConfig.timestampUnit;
+  dom.signatureEncoding.value = signatureConfig.encoding;
+  dom.signatureTolerance.value = String(signatureConfig.toleranceSec);
+  dom.signatureTemplate.value = signatureConfig.signedPayloadTemplate;
+  updateSignatureConfigUI();
 
   dom.deleteEndpointBtn.hidden = !endpoint;
   dom.deleteEndpointBtn.dataset.armed = 'false';
@@ -1019,6 +1102,16 @@ async function handleEndpointSubmit(event) {
   const description = dom.fieldDescription.value.trim();
   const targetUrl = dom.fieldTarget.value.trim();
   const secret = dom.fieldSecret.value.trim();
+  const signatureConfig = {
+    ...DEFAULT_SIGNATURE_CONFIG,
+    mode: dom.signatureMode.value,
+    signatureHeader: dom.signatureHeader.value.trim().toLowerCase(),
+    timestampHeader: dom.signatureTimestampHeader.value.trim().toLowerCase(),
+    timestampUnit: dom.signatureTimestampUnit.value,
+    encoding: dom.signatureEncoding.value,
+    toleranceSec: Number(dom.signatureTolerance.value),
+    signedPayloadTemplate: dom.signatureTemplate.value.trim(),
+  };
 
   let invalid = false;
   if (!name) {
@@ -1041,6 +1134,16 @@ async function handleEndpointSubmit(event) {
       invalid = true;
     }
   }
+  if (!Number.isInteger(signatureConfig.toleranceSec)
+    || signatureConfig.toleranceSec < 0
+    || signatureConfig.toleranceSec > 86400) {
+    signatureConfig.toleranceSec = DEFAULT_SIGNATURE_CONFIG.toleranceSec;
+  }
+  if (signatureConfig.mode === 'custom'
+    && (!signatureConfig.signatureHeader || !signatureConfig.signedPayloadTemplate)) {
+    toast('高级自定义模式需要填写签名请求头和签名原文模板', 'error');
+    invalid = true;
+  }
   if (invalid) return;
 
   const editing = state.endpoints.find((item) => item.id === state.editingId) ?? null;
@@ -1055,6 +1158,7 @@ async function handleEndpointSubmit(event) {
     hasSecret: editing?.hasSecret ?? false,
     createdAt: editing?.createdAt ?? new Date().toISOString(),
     channelIds: [...state.draftChannelIds],
+    signatureConfig,
   };
   if (secret) {
     endpoint.secret = secret;
@@ -1465,6 +1569,19 @@ function closeDetail() {
   if (lastFocused?.isConnected) lastFocused.focus({ preventScroll: true });
 }
 
+function signatureDetailText(event) {
+  if (event.signatureValid === true) {
+    const scheme = SIGNATURE_SCHEME_LABELS[event.signatureScheme]
+      ?? (event.signatureScheme ? `${event.signatureScheme} 签名` : 'HMAC-SHA256');
+    return `通过 · ${scheme}${event.signatureHeader ? ` · ${event.signatureHeader}` : ''}`;
+  }
+  if (event.signatureValid === false) {
+    const reason = event.signatureError || '签名不匹配';
+    return `未通过 · ${reason} · 已记录并返回 401`;
+  }
+  return '未启用';
+}
+
 function renderDetail(event) {
   const endpoint = state.endpoints.find((item) => item.id === event.endpointId);
   const headers = Object.entries(event.headers ?? {}).sort(([a], [b]) => a.localeCompare(b));
@@ -1494,7 +1611,11 @@ function renderDetail(event) {
         <dt>来源 IP</dt><dd>${escapeHtml(event.ip || '—')}</dd>
         <dt>内容类型</dt><dd>${escapeHtml(event.contentType || '—')}</dd>
         <dt>请求体</dt><dd>${formatBytes(event.bodyBytes)}${event.truncated ? ' · 已截断' : ''}</dd>
-        <dt>签名校验</dt><dd>${event.signatureValid === true ? '通过 · HMAC-SHA256' : event.signatureValid === false ? '未通过 · 已记录并返回 401' : '未启用'}</dd>
+        <dt>签名校验</dt>
+        <dd class="signature-detail">
+          ${escapeHtml(signatureDetailText(event))}
+          ${event.signatureErrorCode ? `<code>${escapeHtml(event.signatureErrorCode)}</code>` : ''}
+        </dd>
         <dt>事件 ID</dt><dd>${escapeHtml(event.id)}</dd>
         ${endpoint?.targetUrl ? `<dt>默认转发</dt><dd>${escapeHtml(endpoint.targetUrl)}</dd>` : ''}
       </dl>
@@ -2272,7 +2393,7 @@ function renderAboutTools() {
     <div class="tools-section">
       <div class="tools-section-head"><div><h3>关于 Hookroom</h3><p>自托管的 Webhook 接收、通知转发与调试面板。</p></div></div>
       <div class="about-list">
-        <div class="about-row"><span class="about-label">版本</span><span class="about-value">${escapeHtml(state.appVersion || '1.6.8')}</span></div>
+        <div class="about-row"><span class="about-label">版本</span><span class="about-value">${escapeHtml(state.appVersion || '1.7.0')}</span></div>
         <div class="about-row"><span class="about-label">GitHub</span><a class="about-link" href="https://github.com/kinga-a/hookroom" target="_blank" rel="noopener noreferrer">https://github.com/kinga-a/hookroom</a></div>
       </div>
     </div>
@@ -3125,6 +3246,8 @@ function bindEvents() {
       ? '保存后将移除签名密钥，之后不再校验签名。'
       : '已设置密钥，留空表示保持原密钥。';
   });
+
+  dom.signatureMode.addEventListener('change', updateSignatureConfigUI);
 
   dom.generateSecretBtn.addEventListener('click', () => {
     dom.fieldSecret.value = `whsec_${randomHex(24)}`;
